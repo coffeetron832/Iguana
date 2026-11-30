@@ -7,6 +7,8 @@ from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput, QMediaDevices, QAudio
 
 class MusicPlayer(QObject):
     track_ended = pyqtSignal()
+    # Se emite cuando el archivo no puede reproducirse (corrupto o formato no soportado)
+    load_failed = pyqtSignal(str)
 
     def __init__(self):
         super().__init__()
@@ -15,6 +17,8 @@ class MusicPlayer(QObject):
         self.is_paused = False
         self._cached_lyrics = None
         self._custom_device_selected = False
+        # Posición pendiente: se aplica cuando el medio termina de cargar
+        self._pending_seek_ms = None
 
         # Configurar salida y reproductor de audio
         self.audio_output = QAudioOutput()
@@ -25,11 +29,13 @@ class MusicPlayer(QObject):
         self.media_devices = QMediaDevices(self)
         self.media_devices.audioOutputsChanged.connect(self._on_audio_outputs_changed)
 
-        # Conectar evento de fin de reproducción
+        # Estado del medio, fin de reproducción y errores
         self.player.mediaStatusChanged.connect(self._handle_status_changed)
+        self.player.errorOccurred.connect(self._handle_error)
 
         self.set_volume(self._target_volume)
 
+    # ---------- Dispositivos de salida ----------
     def get_audio_devices(self):
         """Devuelve la lista de dispositivos de salida de audio disponibles."""
         return QMediaDevices.audioOutputs()
@@ -61,10 +67,13 @@ class MusicPlayer(QObject):
         """Maneja el evento cuando se conecta o desconecta un dispositivo."""
         self._sync_audio_device()
 
-    def load_track(self, file_path):
-        """Carga una pista de audio y reinicia el estado interno."""
+    # ---------- Carga y control de reproducción ----------
+    def load_track(self, file_path, start_ms=0):
+        """Carga una pista sin reproducirla. Devuelve True si el archivo existe.
+        start_ms permite reanudar en una posición concreta cuando el medio esté listo."""
         if not file_path or not os.path.exists(file_path):
-            return
+            self.stop()
+            return False
 
         self._sync_audio_device()
 
@@ -73,8 +82,10 @@ class MusicPlayer(QObject):
             self._cached_lyrics = None
 
         self.current_track = abs_path
+        self._pending_seek_ms = start_ms if start_ms > 0 else None
         self.player.setSource(QUrl.fromLocalFile(abs_path))
         self.is_paused = False
+        return True
 
     def play(self):
         if self.current_track:
@@ -91,18 +102,36 @@ class MusicPlayer(QObject):
         self.player.stop()
         self.is_paused = False
         self.current_track = None
+        self._pending_seek_ms = None
         self._cached_lyrics = None
 
     def is_playing(self):
         return self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
 
+    # ---------- Posición y duración ----------
     def get_pos(self):
         return max(0.0, self.player.position() / 1000.0)
 
+    def get_duration(self):
+        """Duración real del medio en segundos (0.0 si aún no se conoce)."""
+        return max(0.0, self.player.duration() / 1000.0)
+
+    def seek(self, seconds):
+        """Salta a una posición en segundos. Si el medio aún no está cargado, se aplica después."""
+        ms = max(0, int(seconds * 1000))
+        if self.player.mediaStatus() in (QMediaPlayer.MediaStatus.LoadedMedia,
+                                         QMediaPlayer.MediaStatus.BufferedMedia,
+                                         QMediaPlayer.MediaStatus.BufferingMedia):
+            self.player.setPosition(ms)
+        else:
+            self._pending_seek_ms = ms
+
+    # ---------- Volumen ----------
     def set_volume(self, volume):
         self._target_volume = max(0.0, min(1.0, volume))
         self.audio_output.setVolume(self._target_volume)
 
+    # ---------- Letras ----------
     def get_lyrics(self):
         if not self.current_track or not os.path.exists(self.current_track):
             return "No hay archivo seleccionado."
@@ -140,7 +169,21 @@ class MusicPlayer(QObject):
         self._cached_lyrics = lyrics_found
         return lyrics_found
 
+    # ---------- Eventos internos ----------
     def _handle_status_changed(self, status):
+        # Aplica la posición pendiente (reanudar) cuando el medio ya está listo
+        if status == QMediaPlayer.MediaStatus.LoadedMedia and self._pending_seek_ms is not None:
+            self.player.setPosition(self._pending_seek_ms)
+            self._pending_seek_ms = None
+
         if status == QMediaPlayer.MediaStatus.EndOfMedia:
             self.is_paused = False
             self.track_ended.emit()
+
+        if status == QMediaPlayer.MediaStatus.InvalidMedia and self.current_track:
+            self.load_failed.emit(self.current_track)
+
+    def _handle_error(self, error, message=""):
+        # Errores de reproducción: se notifican para que la interfaz los muestre
+        if self.current_track and error != QMediaPlayer.Error.NoError:
+            self.load_failed.emit(self.current_track)

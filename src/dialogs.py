@@ -3,27 +3,26 @@ from PyQt6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QWidget, QLabel, 
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QPixmap
 
-# Obtiene la ruta base del archivo actual y define la ubicación por defecto de la mascota/logo
+from .translations import UI_TRANSLATIONS
+
+# Obtiene la ruta base del archivo actual y define la ubicación por defecto del logo
 BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_LOGO_PATH = BASE_DIR / "assets" / "logo.png"
 
 
 class HelpAboutDialog(QDialog):
-    def __init__(self, parent=None, logo_path=None):
+    def __init__(self, parent=None, logo_path=None, current_lang="Español"):
         super().__init__(parent)
-        self.setWindowTitle("Ayuda")
-        self.setFixedSize(380, 240)
+        self.setFixedSize(380, 340)
 
-        # Resolver la ruta de la imagen
         target_path = Path(logo_path) if logo_path else DEFAULT_LOGO_PATH
         if not target_path.exists():
             target_path = Path.cwd() / "assets" / "logo.png"
 
         self.setStyleSheet("""
-            QDialog { 
-                background-color: #080a0f; 
-                border: 1px solid #84cc16; 
-                font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            QDialog {
+                background-color: #080a0f;
+                border: 1px solid #84cc16;
             }
             QTabWidget::pane { border: 1px solid #1f2937; background: #0d1117; }
             QTabBar::tab { background: #111827; color: #9ca3af; padding: 4px 10px; }
@@ -40,33 +39,24 @@ class HelpAboutDialog(QDialog):
         """)
 
         layout = QVBoxLayout(self)
-        tabs = QTabWidget()
 
-        # Pestaña Atajos
-        tab_shortcuts = QWidget()
-        shortcuts_layout = QVBoxLayout(tab_shortcuts)
-        lbl_shortcuts = QLabel("""
-        <div style='font-size: 11px;'>
-            <p><b style='color:#84cc16;'>Espacio:</b> Reproducir / Pausar</p>
-            <p><b style='color:#84cc16;'>Flecha Izq/Der:</b> Pistas Anterior / Siguiente</p>
-            <p><b style='color:#84cc16;'>Scroll / Rueda:</b> Navegar en cola (Delay 3s)</p>
-            <p><b style='color:#84cc16;'>Clic Título:</b> Ciclar metadatos</p>
-            <p><b style='color:#84cc16;'>Clic Derecho:</b> Menú (Playlist / Modo Arrastre)</p>
-        </div>
-        """)
-        lbl_shortcuts.setTextFormat(Qt.TextFormat.RichText)
-        shortcuts_layout.addWidget(lbl_shortcuts)
-        tabs.addTab(tab_shortcuts, "Atajos")
+        self.tabs = QTabWidget()
 
-        # Pestaña Acerca de (con Logo/Mascota)
-        tab_about = QWidget()
-        about_layout = QHBoxLayout(tab_about)
+        self.tab_shortcuts = QWidget()
+        shortcuts_layout = QVBoxLayout(self.tab_shortcuts)
+        self.lbl_shortcuts = QLabel()
+        self.lbl_shortcuts.setTextFormat(Qt.TextFormat.RichText)
+        shortcuts_layout.addWidget(self.lbl_shortcuts)
+        self.tabs.addTab(self.tab_shortcuts, "")
+
+        self.tab_about = QWidget()
+        about_layout = QHBoxLayout(self.tab_about)
         about_layout.setContentsMargins(12, 12, 12, 12)
         about_layout.setSpacing(14)
 
-        lbl_logo = QLabel()
-        lbl_logo.setFixedSize(64, 64)
-        lbl_logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.lbl_logo = QLabel()
+        self.lbl_logo.setFixedSize(64, 64)
+        self.lbl_logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         pixmap = QPixmap(str(target_path))
         if not pixmap.isNull():
@@ -75,23 +65,30 @@ class HelpAboutDialog(QDialog):
                 Qt.AspectRatioMode.KeepAspectRatio,
                 Qt.TransformationMode.SmoothTransformation
             )
-            lbl_logo.setPixmap(scaled_pixmap)
+            self.lbl_logo.setPixmap(scaled_pixmap)
 
-        lbl_about = QLabel("""
-        <div style='font-size: 11px;'>
-            <h3 style='color:#84cc16; margin-bottom: 2px;'>Iguana Music Player</h3>
-            <p style='color:#9ca3af; margin-top: 0;'>Versión 1.0</p>
-            <p>Friedrich Nietzsche - "Sin música, la vida sería un error".</p>
-        </div>
-        """)
-        lbl_about.setTextFormat(Qt.TextFormat.RichText)
-        lbl_about.setWordWrap(True)
+        self.lbl_about = QLabel()
+        self.lbl_about.setTextFormat(Qt.TextFormat.RichText)
+        self.lbl_about.setWordWrap(True)
 
-        about_layout.addWidget(lbl_logo)
-        about_layout.addWidget(lbl_about, stretch=1)
-        tabs.addTab(tab_about, "Acerca de")
+        about_layout.addWidget(self.lbl_logo)
+        about_layout.addWidget(self.lbl_about, stretch=1)
+        self.tabs.addTab(self.tab_about, "")
 
-        layout.addWidget(tabs)
-        btn_close = QPushButton("Cerrar")
-        btn_close.clicked.connect(self.accept)
-        layout.addWidget(btn_close, alignment=Qt.AlignmentFlag.AlignRight)
+        layout.addWidget(self.tabs)
+
+        self.btn_close = QPushButton()
+        self.btn_close.clicked.connect(self.accept)
+        layout.addWidget(self.btn_close, alignment=Qt.AlignmentFlag.AlignRight)
+
+        self.change_language(current_lang)
+
+    def change_language(self, lang_name):
+        lang = lang_name if lang_name in UI_TRANSLATIONS else "Español"
+        t = UI_TRANSLATIONS[lang]
+        self.setWindowTitle(t["help_window_title"])
+        self.tabs.setTabText(0, t["help_tab_shortcuts"])
+        self.tabs.setTabText(1, t["help_tab_about"])
+        self.lbl_shortcuts.setText(t["help_shortcuts_html"])
+        self.lbl_about.setText(t["help_about_html"])
+        self.btn_close.setText(t["help_btn_close"])
